@@ -1,0 +1,551 @@
+---
+title: "STA 712 Final Project"
+author: "Amanda Gehringer"
+output: html_document
+---
+
+```{r}
+library(tidyverse)
+library(gt)
+library(gtsummary)
+
+soccer <- read_csv("https://sta712-f26.github.io/project/many-analysts.csv")
+
+soccer |>
+  tbl_summary(include = c("rater1", "rater2", "leagueCountry", "position", "meanExp"))
+
+soccer_table <- soccer |>
+  tbl_summary(include = c("rater1", "rater2", "leagueCountry", "position", "meanExp"), 
+              label = list(rater1 ~ "Rater 1", rater2 ~ "Rater 2", leagueCountry ~ "League
+                           Country", position ~ "Position", meanExp ~ "Mean Explicit Bias 
+                           Score"), 
+              missing_text = "Missing") |>
+  as_gt()
+
+soccer_table
+
+gtsave(data = soccer_table, 
+       filename = "soccer_table.pdf")
+```
+
+```{r, message = FALSE, warning = FALSE}
+library(GGally)
+
+ggpairs(soccer, columns = c("rater1", "rater2", "meanIAT", "meanExp"))
+```
+
+```{r}
+library(visdat)
+
+soccer |>
+  select(position, rater1, rater2, photoID) |>
+  vis_miss() +
+  scale_fill_manual(
+    values = c("TRUE" = "darkred", "FALSE" = "forestgreen"),
+    labels = c("Present (86%)", "Missing (14%)")
+  ) +
+  labs(
+    fill = NULL
+  )
+
+ggsave(filename = "missing_soccer.png",
+       path = "~/Downloads",
+       width = 6,
+       height = 6,
+       dpi = 300,
+       units = "in")
+
+soccer |>
+  filter(!is.na(rater1) & is.na(rater2))
+
+soccer |>
+  filter(!is.na(rater2) & is.na(rater1))
+```
+
+```{r}
+soccer |>
+  mutate(totalRed = yellowReds + redCards) |>
+  pivot_longer(
+    cols = c(yellowCards, yellowReds, redCards),
+    names_to = "cardColor",
+    values_to = "cardCount") |>
+  mutate(cardColor = factor(cardColor, levels = c("redCards", "yellowReds", "yellowCards"))) |>
+  ggplot(aes(x = cardCount, fill = cardColor)) +
+  geom_histogram(position = "stack", reverse = TRUE, bins = 15) +
+  facet_wrap(~leagueCountry) +
+  scale_fill_manual(
+    values = c("yellowCards" = "yellow", "yellowReds" = "orange", "redCards" = "red"),
+    labels = c("yellowCards" = "Yellow", "yellowReds" = "Yellow-Red", "redCards" = "Red")
+  ) +
+  labs(
+    title = "Number of Cards Per Player and Referee Pair",
+    x = "Card Count",
+    y = "Number of Observations",
+    fill = "Card Color"
+  ) +
+  theme_bw()
+
+# Side-by-side bar charts
+country_soccer <- soccer |>
+  mutate(totalRed = yellowReds + redCards) |>
+  pivot_longer(
+    cols = c(yellowCards, yellowReds, redCards),
+    names_to = "cardColor",
+    values_to = "cardCount") |>
+  mutate(cardColor = factor(cardColor, levels = c("redCards", "yellowReds", "yellowCards"))) 
+
+country_cards <- country_soccer |>
+  group_by(leagueCountry, cardColor) |>
+  summarise(
+    n = n(),
+    with_card = sum(cardCount >= 1),
+    proportion = with_card/sum(n)) |>
+  ungroup()
+
+country_cards |>
+  ggplot(aes(x = leagueCountry, y = proportion, fill = cardColor)) +
+  geom_col(position = position_dodge(preserve = "single")) +
+  scale_fill_manual(
+    values = c("yellowCards" = "yellow", "yellowReds" = "orange", "redCards" = "red"),
+    labels = c("yellowCards" = "Yellow", "yellowReds" = "Yellow-Red", "redCards" = "Red")
+  ) +
+  labs(
+    title = "Proportion of Dyads With At Least One Card (By Color) By League Country",
+    x = "League Country",
+    y = "Proportion",
+    fill = "Card Color"
+  ) +
+  theme_bw()
+
+ggsave(filename = "cards_dist.pdf",
+       path = "~/Downloads",
+       width = 8,
+       height = 6,
+       units = "in")
+```
+
+```{r}
+# NA values were dropped for position
+soccer |>
+  pivot_longer(
+    cols = c(yellowCards, yellowReds, redCards),
+    names_to = "cardColor",
+    values_to = "cardCount") |>
+  drop_na(position) |>
+  mutate(cardColor = factor(cardColor, levels = c("redCards", "yellowReds", "yellowCards"))) |>
+  ggplot(aes(x = cardCount, fill = cardColor)) +
+  geom_histogram(position = "stack", reverse = TRUE, bins = 15) +
+  facet_wrap(~position) +
+  scale_fill_manual(
+    values = c("yellowCards" = "yellow", "yellowReds" = "orange", "redCards" = "red"),
+    labels = c("yellowCards" = "Yellow", "yellowReds" = "Yellow-Red", "redCards" = "Red")
+  ) +
+  labs(
+    title = "Number of Cards Per Player and Referee Pair",
+    x = "Card Count",
+    y = "Number of Observations",
+    fill = "Card Color"
+  ) +
+  theme_bw()
+
+ggsave(filename = "cards_position.pdf",
+       path = "~/Downloads",
+       width = 8,
+       height = 6,
+       units = "in")
+```
+
+```{r}
+# NA values were dropped for position
+soccer |>
+  mutate(totalRed = yellowReds + redCards) |>
+  mutate(position2 = case_when(
+    position == "Attacking Midfielder" ~ "Midfielder",
+    position == "Center Midfielder" ~ "Midfielder",
+    position == "Defensive Midfielder" ~ "Midfielder",
+    position == "Left Midfielder" ~ "Midfielder",
+    position == "Right Midfielder" ~ "Midfielder",
+    position == "Center Back" ~ "Defender",
+    position == "Left Fullback" ~ "Defender",
+    position == "Right Fullback" ~ "Defender",
+    position == "Center Forward" ~ "Attacker",
+    position == "Left Winger" ~ "Attacker",
+    position == "Right Winger" ~ "Attacker",
+    position == "Goalkeeper" ~ "Goalkeeper"
+  )) |>
+  pivot_longer(
+    cols = c(yellowCards, yellowReds, redCards),
+    names_to = "cardColor",
+    values_to = "cardCount") |>
+  drop_na(position2) |>
+  mutate(cardColor = factor(cardColor, levels = c("redCards", "yellowReds", "yellowCards"))) |>
+  ggplot(aes(x = cardCount, fill = cardColor)) +
+  geom_histogram(position = "stack", reverse = TRUE, bins = 15) +
+  facet_wrap(~position2) +
+  scale_fill_manual(
+    values = c("yellowCards" = "yellow", "yellowReds" = "orange", "redCards" = "red"),
+    labels = c("yellowCards" = "Yellow", "yellowReds" = "Yellow-Red", "redCards" = "Red")
+  ) +
+  labs(
+    title = "Number of Cards Per Player and Referee Pair",
+    x = "Card Count",
+    y = "Number of Observations",
+    fill = "Card Color"
+  ) +
+  theme_bw()
+
+# Side-by-side bar charts
+country_soccer <- soccer |>
+  mutate(totalRed = yellowReds + redCards) |>
+    mutate(position2 = case_when(
+    position == "Attacking Midfielder" ~ "Midfielder",
+    position == "Center Midfielder" ~ "Midfielder",
+    position == "Defensive Midfielder" ~ "Midfielder",
+    position == "Left Midfielder" ~ "Midfielder",
+    position == "Right Midfielder" ~ "Midfielder",
+    position == "Center Back" ~ "Defender",
+    position == "Left Fullback" ~ "Defender",
+    position == "Right Fullback" ~ "Defender",
+    position == "Center Forward" ~ "Attacker",
+    position == "Left Winger" ~ "Attacker",
+    position == "Right Winger" ~ "Attacker",
+    position == "Goalkeeper" ~ "Goalkeeper"
+  )) |>
+  drop_na(position2) |>
+  pivot_longer(
+    cols = c(yellowCards, yellowReds, redCards),
+    names_to = "cardColor",
+    values_to = "cardCount") |>
+  mutate(cardColor = factor(cardColor, levels = c("redCards", "yellowReds", "yellowCards"))) 
+
+country_cards <- country_soccer |>
+  group_by(position2, cardColor) |>
+  summarise(
+    n = n(),
+    with_card = sum(cardCount >= 1),
+    proportion = with_card/sum(n)) |>
+  ungroup()
+
+country_cards |>
+  ggplot(aes(x = position2, y = proportion, fill = cardColor)) +
+  geom_col(position = position_dodge(preserve = "single")) +
+  scale_fill_manual(
+    values = c("yellowCards" = "yellow", "yellowReds" = "orange", "redCards" = "red"),
+    labels = c("yellowCards" = "Yellow", "yellowReds" = "Yellow-Red", "redCards" = "Red")
+  ) +
+  labs(
+    title = "Proportion of Dyads With At Least One Card (By Color) By Position",
+    x = "Position",
+    y = "Proportion",
+    fill = "Card Color"
+  ) +
+  theme_bw()
+
+ggsave(filename = "cards_new_position.pdf",
+       path = "~/Downloads",
+       width = 8,
+       height = 6,
+       units = "in")
+```
+
+```{r}
+soccer |>
+  drop_na(rater1, rater2) |>
+  mutate(rating = (rater1 + rater2)/2) |>
+  mutate(totalCards = yellowCards + yellowReds + redCards) |>
+  group_by(rating) |>
+  add_count(rating, name = "rating_count") |>
+  select(rating, rating_count, totalCards) |>
+  mutate(hasCard = ifelse(totalCards >= 1, 1, 0)) |>
+  ggplot(aes(x = rating, y = hasCard/rating_count, fill = rating)) +
+  geom_col() +
+  labs(x = "Perceived Skin-Tone Rating",
+       y = "Proportion of Observations with at Least One Card") +
+  theme_bw() +
+  theme(legend.position = "none")
+
+ggsave(filename = "cards_by_rating.pdf",
+       path = "~/Downloads",
+       width = 6,
+       height = 6,
+       units = "in")
+```
+
+## 
+
+```{r}
+new_soccer <- soccer |>
+  mutate(rating = (rater1 + rater2)/2) |>
+  mutate(totalCards = yellowCards + yellowReds + redCards) |>
+  mutate(position = case_when(
+    position == "Attacking Midfielder" ~ "Midfielder",
+    position == "Center Midfielder" ~ "Midfielder",
+    position == "Defensive Midfielder" ~ "Midfielder",
+    position == "Left Midfielder" ~ "Midfielder",
+    position == "Right Midfielder" ~ "Midfielder",
+    position == "Center Back" ~ "Defender",
+    position == "Left Fullback" ~ "Defender",
+    position == "Right Fullback" ~ "Defender",
+    position == "Center Forward" ~ "Attacker",
+    position == "Left Winger" ~ "Attacker",
+    position == "Right Winger" ~ "Attacker",
+    position == "Goalkeeper" ~ "Goalkeeper"
+  ))
+
+new_soccer |>
+  tbl_summary(include = c("rating", "leagueCountry", "position", "meanExp"))
+
+new_soccer_table <- new_soccer |>
+  tbl_summary(include = c("rating", "leagueCountry", "position", "meanExp"), 
+              label = list(rating ~ "Rating", 
+              leagueCountry ~ "League Country", 
+              position ~ "Position", 
+              meanExp ~ "Mean Explicit Bias Score"), 
+              missing_text = "Missing") |>
+  as_gt()
+
+new_soccer_table
+
+gtsave(data = new_soccer_table, 
+       filename = "new_soccer_table.pdf")
+```
+
+## Fitting the model
+
+```{r}
+soccer_model <- soccer |>
+  mutate(rating = (rater1 + rater2)/2) |>
+  mutate(totalCards = yellowCards + yellowReds + redCards) |>
+  mutate(position = case_when(
+    position == "Attacking Midfielder" ~ "Midfielder",
+    position == "Center Midfielder" ~ "Midfielder",
+    position == "Defensive Midfielder" ~ "Midfielder",
+    position == "Left Midfielder" ~ "Midfielder",
+    position == "Right Midfielder" ~ "Midfielder",
+    position == "Center Back" ~ "Defender",
+    position == "Left Fullback" ~ "Defender",
+    position == "Right Fullback" ~ "Defender",
+    position == "Center Forward" ~ "Attacker",
+    position == "Left Winger" ~ "Attacker",
+    position == "Right Winger" ~ "Attacker",
+    position == "Goalkeeper" ~ "Goalkeeper"
+  )) |>
+  drop_na(rating, position, leagueCountry, meanExp)
+
+soccer_sample <- soccer_model |>
+  slice_sample(n = 40000)
+
+library(glmmTMB)
+
+# Binomial outcome (total cards per player and referee pair)
+prelim_model <- glmmTMB(formula = cbind(totalCards, games - totalCards) ~ rating + (1 | playerShort) + position + leagueCountry + 
+          meanExp + (1 | refNum),
+        data = soccer_sample,
+        family = binomial)
+
+summary(prelim_model)
+
+library(gtsummary)
+library(broom.mixed)
+
+coef_tbl <- tbl_regression(prelim_model, 
+               tidy_fun = function(x, ...){
+                 broom.mixed::tidy(x, effects = "fixed", ...) |>
+                   filter(component == "cond") |>
+                   select(-component)})
+
+library(knitr)
+library(kableExtra)
+
+coef_tbl |>
+  modify_table_body(
+    ~ .x |>
+      mutate(
+        label = case_match(
+          label,
+          "rating" ~ "Rating",
+          "position" ~ "Position",
+          "leagueCountry" ~ "League Country",
+          "meanExp" ~ "Mean Explicit Bias Score",
+          "positionDefender" ~ "Defender",
+          "positionGoalkeeper" ~ "Goalkeeper",
+          "positionMidfielder" ~ "Midfielder",
+          "leagueCountryFrance" ~ "France",
+          "leagueCountryGermany" ~ "Germany",
+          "leagueCountrySpain" ~ "Spain"
+        )
+      )
+  )
+```
+
+#  Diagnostics
+
+## Randomized quantile residual plots
+
+```{r, message = FALSE}
+rqr_df <- cbind(soccer_sample, resids = residuals(prelim_model,
+                                                        type = "dunn-smyth")) 
+
+rqr_df |>
+  ggplot(aes(x = factor(rating), y = resids)) +
+  geom_point() +
+  geom_boxplot() +
+  theme_bw() +
+  labs(title = "Randomized Quantile Residuals Conditional on Random Effects", 
+       x = "Rating", 
+       y = "Randomized Quantile Residuals")
+
+rqr_df |>
+  ggplot(aes(x = factor(position), y = resids)) +
+  geom_point() +
+  geom_boxplot() +
+  theme_bw() +
+  labs(title = "Randomized Quantile Residuals Conditional on Random Effects", 
+       x = "Position", 
+       y = "Randomized Quantile Residuals")
+
+rqr_df |>
+  ggplot(aes(x = factor(leagueCountry), y = resids)) +
+  geom_point() +
+  geom_boxplot() +
+  theme_bw() +
+  labs(title = "Randomized Quantile Residuals Conditional on Random Effects", 
+       x = "League Country", 
+       y = "Randomized Quantile Residuals")
+
+rqr_df |>
+  ggplot(aes(x = meanExp, y = resids)) +
+  geom_point() +
+  geom_smooth() +
+  theme_bw() +
+  labs(title = "Randomized Quantile Residuals Conditional on Random Effects", 
+       x = "Mean Explicit Bias Score", 
+       y = "Randomized Quantile Residuals")
+```
+
+## Standing rootogram
+
+```{r}
+# Observed counts
+observed_counts <- soccer_sample |>
+  count(totalCards) |>
+  data_frame() |>
+  mutate(sqrt = sqrt(n))
+
+# Predicted counts
+predicted_counts <- cbind(soccer_sample, fitted.values(prelim_model)) |>
+  rename("pHat" = "fitted.values(prelim_model)")
+
+matrix <- matrix(NA, nrow = nrow(predicted_counts), ncol = nrow(observed_counts))
+
+for (i in 1:nrow(predicted_counts)){
+  row <- dbinom(observed_counts$totalCards, size = predicted_counts[i, "games"], prob = predicted_counts[i, "pHat"])
+  matrix[i,] <- row
+}
+
+rootogram_df <- observed_counts |>
+  mutate(predict_sqrt = sqrt(colSums(matrix)))
+
+rootogram_df |>
+  ggplot(aes(x = totalCards)) +
+  geom_col(aes(y = sqrt)) +
+  geom_point(aes(y = predict_sqrt), color = "red") +
+  geom_line(aes(y = predict_sqrt), color = "red") +
+  theme_bw() +
+  labs(x = "Total Cards",
+       y = "Square Root of Frequency")
+
+ggsave(filename = "standing_root.pdf",
+       path = "~/Downloads",
+       height = 3, 
+       width = 7,
+       units = "in")
+```
+
+Since our observed count of 0s were very similar to the predicted count of 0s, we are satisfied with fitting a model that is not zero-inflated.
+
+## QQ-Plots
+
+```{r}
+library(glmmTMB)
+
+# Conditional residuals
+
+data.frame(residuals = residuals(prelim_model,
+                                 type = "dunn-smyth")) |>
+  ggplot(aes(sample = residuals)) +
+  geom_qq() +
+  geom_abline(slope = 1, 
+              intercept = 0,
+              color = "red") +
+  theme_bw() +
+  labs(x = "Theoretical Normal Quantiles",
+       y = "Observed Residual Quantiles",
+       title = "Conditional Residuals, Normal QQ-Plot") +
+  theme_minimal(base_size = 7)
+
+ggsave(filename = "conditional_resid.png",
+    path = "~/Downloads",
+    height = 3,
+    width = 3,
+    units = "in")
+```
+
+```{r}
+# Predicted random effects
+
+library(tidyverse)
+
+rand_eff <- ranef(prelim_model)
+
+player_rand_eff <- rand_eff$cond$playerShort |>
+  rownames_to_column(var = "playerShort") |>
+  data_frame() |>
+  rename(player_resid = "(Intercept)")
+  
+referee_rand_eff <- rand_eff$cond$refNum |>
+  rownames_to_column(var = "refNum") |>
+  data_frame() |>
+  rename(referee_resid = "(Intercept)")
+
+player_sample <- soccer_sample |>
+  left_join(player_rand_eff, by = "playerShort")
+
+referee_sample <- soccer_sample |>
+  mutate(refNum = as.character(refNum)) |>
+  left_join(referee_rand_eff, by = "refNum")
+
+player_sample |>
+  ggplot(aes(sample = player_resid)) +
+  geom_qq(size = 0.5) +
+  geom_qq_line(color = "red") +
+  theme_bw() +
+  labs(x = "Theoretical Normal Quantiles",
+       y = "Observed Residual Quantiles",
+       title = "Predicted Random Effects by Player, \n Normal QQ-Plot") +
+  theme_minimal(base_size = 7)
+
+ggsave(filename = "player_resid.png",
+    path = "~/Downloads",
+    height = 3,
+    width = 3,
+    units = "in")
+
+referee_sample |>
+  ggplot(aes(sample = referee_resid)) +
+  geom_qq(size = 0.5) +
+  geom_qq_line(color = "red") +
+  theme_bw() +
+  labs(x = "Theoretical Normal Quantiles",
+       y = "Observed Residual Quantiles",
+       title = "Predicted Random Effects by Referee, \n Normal QQ-Plot") +
+  theme_minimal(base_size = 7)
+
+ggsave(filename = "referee_resid.png",
+    path = "~/Downloads",
+    height = 3,
+    width = 3,
+    units = "in")
+```
+
+
