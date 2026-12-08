@@ -1,0 +1,1 @@
+Here is the code for my final project titled "Racial bias in referee decisions based on perceived skin tone in European football: A generalized linear mixed model with crossed random effects approach."
